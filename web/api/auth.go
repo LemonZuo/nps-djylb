@@ -433,7 +433,7 @@ func describe(p *Principal) MeInfo {
 			TunnelNumLimit:   AllowTunnelNumLimit(),
 			MultiIP:          AllowMultiIP(),
 			SecretLink:       AllowSecretLink(),
-			SystemInfo:       AllowLocalProxy() || SystemInfoDisplay(),
+			SystemInfo:       SystemInfoDisplay(),
 			LocalProxy:       localProxy,
 			ChangeUsername:   AllowUserChangeUsername(),
 			UserLoginAllowed: AllowUserLogin(),
