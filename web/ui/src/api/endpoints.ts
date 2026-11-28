@@ -39,7 +39,10 @@ export const api = {
       captchaCode?: string
     }) => request<unknown>("/auth/register", { method: "POST", body, skipUnauthorizedHandler: true }),
     me: () => get<MeInfo>("/auth/me"),
-    logout: () => post<null>("/auth/logout"),
+    // Logging out with an already-expired token is still a deliberate logout,
+    // not a "session expired" event.
+    logout: () =>
+      request<null>("/auth/logout", { method: "POST", skipUnauthorizedHandler: true }),
     bans: () => get<Paged<BanEntry>>("/auth/bans"),
     unban: (key: string) => del<null>(`/auth/bans/${encodeURIComponent(key)}`),
     unbanAll: () => del<null>("/auth/bans"),

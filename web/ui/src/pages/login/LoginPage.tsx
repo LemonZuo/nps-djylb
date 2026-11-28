@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Link, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { api } from "@/api/endpoints"
@@ -26,6 +26,10 @@ export default function LoginPage() {
   const { t } = useTranslation()
   const { login } = useAuth()
   const navigate = useNavigate()
+  // Set by the login redirect when a session expired or a deep link was
+  // opened without one; return there instead of the dashboard.
+  const location = useLocation()
+  const from = (location.state as { from?: unknown } | null)?.from
 
   const [challenge, setChallenge] = useState<Challenge | null>(null)
   const [captcha, setCaptcha] = useState<Captcha | null>(null)
@@ -115,7 +119,7 @@ export default function LoginPage() {
       })
       login(resp.token, resp.user)
       toast.success(t("loginsuccess"))
-      navigate("/dashboard", { replace: true })
+      navigate(typeof from === "string" ? from : "/dashboard", { replace: true })
     } catch (err) {
       setSolving(false)
       if (err instanceof ApiError && err.status === 401) {
@@ -155,6 +159,7 @@ export default function LoginPage() {
               <Label htmlFor="username">{t("word-username")}</Label>
               <Input
                 id="username"
+                autoFocus
                 autoComplete="off"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}

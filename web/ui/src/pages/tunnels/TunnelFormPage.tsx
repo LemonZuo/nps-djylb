@@ -22,7 +22,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useReturnTo } from "@/lib/nav"
 import { ClientPicker } from "./ClientPicker"
-import { TUNNEL_MODES } from "./TunnelsPage"
+import { TUNNEL_MODES } from "./modes"
 
 // Field visibility per mode, carried over from the old add.html matrix.
 const MODE_FIELDS: Record<string, string[]> = {
@@ -280,6 +280,8 @@ export default function TunnelFormPage() {
               <Label>{t("word-serverport")}</Label>
               <Input
                 type="number"
+                min={0}
+                max={65535}
                 value={form.port}
                 onChange={(e) => set("port", e.target.value)}
                 placeholder={t("info-suchasport")}
@@ -457,6 +459,7 @@ export default function TunnelFormPage() {
               </Label>
               <Input
                 type="number"
+                min={0}
                 value={form.flowLimit}
                 onChange={(e) => set("flowLimit", e.target.value)}
                 placeholder={t("info-unrestricted")}

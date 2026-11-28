@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog"
 import { SearchBox, SimpleTable } from "@/components/data-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { copyText } from "@/lib/format"
 
@@ -93,9 +93,13 @@ export default function BansPage() {
       <h1 className="text-2xl font-semibold">{t("word-banlist")}</h1>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0">
-          <CardTitle className="text-base">{t("word-banlist")}</CardTitle>
-          <div className="flex items-center gap-2">
+        {/* The page heading already names the list; the card header carries
+            the record count and the toolbar. */}
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <span className="text-sm text-muted-foreground">
+            {t("ui-total", { total: banRows.length })}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             <SearchBox value={search} onChange={setSearch} />
             <Button
               variant="outline"
@@ -110,7 +114,7 @@ export default function BansPage() {
               variant="destructive"
               size="sm"
               onClick={async () => {
-                if (await confirm(t("unbanall"))) {
+                if (await confirm(t("unbanall"), undefined, { destructive: true })) {
                   act.mutate(() => api.auth.unbanAll())
                 }
               }}

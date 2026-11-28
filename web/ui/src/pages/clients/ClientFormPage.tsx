@@ -229,7 +229,7 @@ export default function ClientFormPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">{t("word-webusername")}</CardTitle>
+          <CardTitle className="text-base">{t("ui-section-login")}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           {/* The old page hid the whole login block behind allow_user_login,
@@ -280,13 +280,14 @@ export default function ClientFormPage() {
           id !== null) && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">{t("word-admin")}</CardTitle>
+            <CardTitle className="text-base">{t("ui-section-limits")}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
             {perms?.rateLimit && (
               <Field label={`${t("word-ratelimit")} (KB/s)`} hint={t("info-unrestricted")}>
                 <Input
                   type="number"
+                  min={0}
                   value={form.rateLimit}
                   onChange={(e) => set("rateLimit", e.target.value)}
                 />
@@ -296,6 +297,7 @@ export default function ClientFormPage() {
               <Field label={t("word-maxconnections")} hint={t("info-unrestricted")}>
                 <Input
                   type="number"
+                  min={0}
                   value={form.maxConn}
                   onChange={(e) => set("maxConn", e.target.value)}
                 />
@@ -305,6 +307,7 @@ export default function ClientFormPage() {
               <Field label={t("word-maxtunnels")} hint={t("info-unrestricted")}>
                 <Input
                   type="number"
+                  min={0}
                   value={form.maxTunnelNum}
                   onChange={(e) => set("maxTunnelNum", e.target.value)}
                 />
@@ -314,6 +317,7 @@ export default function ClientFormPage() {
               <Field label={`${t("word-flowlimit")} (MB)`} hint={t("info-unrestricted")}>
                 <Input
                   type="number"
+                  min={0}
                   value={form.flowLimit}
                   onChange={(e) => set("flowLimit", e.target.value)}
                 />

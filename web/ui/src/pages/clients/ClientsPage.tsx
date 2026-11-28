@@ -45,6 +45,7 @@ import { Switch } from "@/components/ui/switch"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
 import { copyText, formatBytes, formatFlowRemain, formatRate } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 // The old client/list.html column matrix, defaults included. Field names in
 // sortField are the backend DTO names server/list.go sorts on.
@@ -386,7 +387,7 @@ export default function ClientsPage() {
 
   // The old admin lists let you click a flow/limit number to clear it.
   const clearCell = async (c: ClientView, mode: string) => {
-    if (await confirm(t("clear"), clientSubject(c))) {
+    if (await confirm(t("clear"), clientSubject(c), { destructive: true })) {
       act.mutate(() => api.clients.clear(c.id, mode))
     }
   }
@@ -407,7 +408,8 @@ export default function ClientsPage() {
               <Button
                 variant="outline"
                 onClick={async () => {
-                  if (await confirm(t("clear"), `${t("word-clearflow")} · ${t("word-all")}`)) {
+                  const subject = `${t("word-clearflow")} · ${t("word-all")}`
+                  if (await confirm(t("clear"), subject, { destructive: true })) {
                     act.mutate(() => api.clients.clearAll("flow"))
                   }
                 }}
@@ -482,8 +484,8 @@ export default function ClientsPage() {
                 )}
                 {visible("remark") && (
                   <TableCell
-                    className="max-w-40 cursor-pointer truncate"
-                    title={t("word-copy")}
+                    className={cn("max-w-40 truncate", c.remark && "cursor-pointer")}
+                    title={c.remark ? t("word-copy") : undefined}
                     onClick={() => c.remark && void copyText(c.remark)}
                   >
                     {c.remark}
@@ -598,65 +600,67 @@ export default function ClientsPage() {
                     <div className="flex gap-1">
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         title={t("word-quicklycommand")}
                         onClick={() => setCommandFor(c)}
                       >
-                        <Terminal className="size-3.5" />
+                        <Terminal className="size-4" />
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         title={c.noStore ? t("word-publicvkey") : t("word-verifykey")}
                         onClick={() => void copyText(c.verifyKey ?? "")}
                       >
-                        <KeyRound className="size-3.5" />
+                        <KeyRound className="size-4" />
                       </Button>
                       {c.hasTotp && (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("ui-qrcode")}
                           onClick={() => setQrFor(c)}
                         >
-                          <QrCode className="size-3.5" />
+                          <QrCode className="size-4" />
                         </Button>
                       )}
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         title={t("word-ping")}
                         onClick={() => void pingOne(c)}
                       >
-                        <Radio className="size-3.5" />
+                        <Radio className="size-4" />
                       </Button>
-                      <Button variant="ghost" size="icon-xs" title={t("word-edit")} asChild>
+                      <Button variant="ghost" size="icon-sm" title={t("word-edit")} asChild>
                         <Link to={`/clients/${c.id}/edit`}>
-                          <Pencil className="size-3.5" />
+                          <Pencil className="size-4" />
                         </Link>
                       </Button>
                       {isAdmin && (
                         <>
                           <Button
                             variant="ghost"
-                            size="icon-xs"
+                            size="icon-sm"
                             title={t("word-clearflow")}
                             onClick={() => void clearCell(c, "flow")}
                           >
-                            <Eraser className="size-3.5" />
+                            <Eraser className="size-4" />
                           </Button>
                           {!c.noStore && (
                             <Button
                               variant="ghost"
-                              size="icon-xs"
+                              size="icon-sm"
                               title={t("word-delete")}
                               onClick={async () => {
-                                if (await confirm(t("delete"), clientSubject(c))) {
+                                if (
+                                  await confirm(t("delete"), clientSubject(c), { destructive: true })
+                                ) {
                                   act.mutate(() => api.clients.remove(c.id))
                                 }
                               }}
                             >
-                              <Trash2 className="size-3.5 text-destructive" />
+                              <Trash2 className="size-4 text-destructive" />
                             </Button>
                           )}
                         </>
@@ -666,15 +670,15 @@ export default function ClientsPage() {
                 )}
                 {visible("show") && (
                   <TableCell>
-                    <div className="flex gap-0.5">
-                      <Button variant="ghost" size="icon-xs" title={t("word-tunnel")} asChild>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="icon-sm" title={t("word-tunnel")} asChild>
                         <Link to={`/tunnels?clientId=${c.id}`}>
-                          <Repeat className="size-3.5" />
+                          <Repeat className="size-4" />
                         </Link>
                       </Button>
-                      <Button variant="ghost" size="icon-xs" title={t("word-host")} asChild>
+                      <Button variant="ghost" size="icon-sm" title={t("word-host")} asChild>
                         <Link to={`/hosts?clientId=${c.id}`}>
-                          <Globe className="size-3.5" />
+                          <Globe className="size-4" />
                         </Link>
                       </Button>
                     </div>

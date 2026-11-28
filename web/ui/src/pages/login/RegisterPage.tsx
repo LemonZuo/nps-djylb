@@ -112,6 +112,7 @@ export default function RegisterPage() {
               <Label htmlFor="username">{t("word-username")}</Label>
               <Input
                 id="username"
+                autoFocus
                 autoComplete="off"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}

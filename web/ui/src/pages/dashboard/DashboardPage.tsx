@@ -7,8 +7,11 @@ import { Activity, Clock, MonitorSmartphone, Wifi } from "lucide-react"
 import { api } from "@/api/endpoints"
 import { useAuth } from "@/auth/AuthContext"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { formatBytes, formatRate } from "@/lib/format"
 
+// value undefined means the first poll hasn't answered yet: show a
+// placeholder rather than a misleading 0.
 function StatCard({
   icon: Icon,
   label,
@@ -16,7 +19,7 @@ function StatCard({
 }: {
   icon: typeof Clock
   label: string
-  value: React.ReactNode
+  value: React.ReactNode | undefined
 }) {
   return (
     <Card>
@@ -25,17 +28,22 @@ function StatCard({
         <Icon className="size-4 text-muted-foreground" />
       </CardHeader>
       <CardContent>
-        <div className="text-2xl font-semibold">{value}</div>
+        {value === undefined ? (
+          <Skeleton className="h-8 w-20" />
+        ) : (
+          <div className="text-2xl font-semibold">{value}</div>
+        )}
       </CardContent>
     </Card>
   )
 }
 
-// echarts is ~1 MB minified; loading it on demand keeps it out of the main
-// chunk that the login page pays for. The instance survives data refreshes and
-// updates merge into it (no notMerge), so the dashboard poll keeps the user's
-// legend toggles and an open tooltip instead of rebuilding the chart. Callers
-// memoize option so unrelated re-renders don't reach setOption at all.
+// echarts (trimmed to what we draw, see lib/echarts) loads on demand, keeping
+// it out of the main chunk that the login page pays for. The instance survives
+// data refreshes and updates merge into it (no notMerge), so the dashboard
+// poll keeps the user's legend toggles and an open tooltip instead of
+// rebuilding the chart. Callers memoize option so unrelated re-renders don't
+// reach setOption at all.
 function EChart({ option, className }: { option: EChartsOption; className?: string }) {
   const { resolvedTheme } = useTheme()
   const ref = useRef<HTMLDivElement>(null)
@@ -46,7 +54,7 @@ function EChart({ option, className }: { option: EChartsOption; className?: stri
     if (!ref.current) return
     let disposed = false
     const el = ref.current
-    void import("echarts").then((echarts) => {
+    void import("@/lib/echarts").then(({ echarts }) => {
       if (disposed) return
       chartRef.current = echarts.init(el, resolvedTheme === "dark" ? "dark" : undefined)
       setReady((n) => n + 1)
@@ -283,6 +291,14 @@ export default function DashboardPage() {
     { name: t("scheme-p2p"), value: n(d.p2pCount) },
   ])
 
+  // p2p_ip / IPv4 / IPv6, skipping the ones the server doesn't report and the
+  // p2p address when it repeats the IPv4 one.
+  const serverIps =
+    [d.p2pIp, d.serverIpv4, d.serverIpv6]
+      .filter((v): v is string => typeof v === "string" && v !== "")
+      .filter((v, i, all) => all.indexOf(v) === i)
+      .join(" | ") || "-"
+
   const configCard = (
     <Card>
       <CardHeader>
@@ -301,10 +317,7 @@ export default function DashboardPage() {
         <InfoRow label={t("word-trafficdatapersistence")} value={s(d.flowStoreInterval)} />
         <InfoRow label={t("word-loglevel")} value={s(d.logLevel)} />
         <InfoRow label={t("word-p2paddr")} value={s(d.p2pAddr)} />
-        <InfoRow
-          label={t("word-serverip")}
-          value={`${s(d.p2pIp)} | ${s(d.serverIpv4)} | ${s(d.serverIpv6)}`}
-        />
+        <InfoRow label={t("word-serverip")} value={serverIps} />
         <InfoRow label={t("word-serverversion")} value={`${s(d.version)} (${s(d.minVersion)})`} />
       </CardContent>
     </Card>
@@ -324,10 +337,18 @@ export default function DashboardPage() {
       <h1 className="text-2xl font-semibold">{t("word-dashboard")}</h1>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard icon={MonitorSmartphone} label={t("word-totalclients")} value={n(d.clientCount)} />
-        <StatCard icon={Wifi} label={t("word-onlineclients")} value={n(d.clientOnlineCount)} />
-        <StatCard icon={Activity} label={t("word-tcpconnections")} value={n(d.tcpCount)} />
-        <StatCard icon={Clock} label={t("word-uptime")} value={s(d.upTime)} />
+        <StatCard
+          icon={MonitorSmartphone}
+          label={t("word-totalclients")}
+          value={data && n(d.clientCount)}
+        />
+        <StatCard
+          icon={Wifi}
+          label={t("word-onlineclients")}
+          value={data && n(d.clientOnlineCount)}
+        />
+        <StatCard icon={Activity} label={t("word-tcpconnections")} value={data && n(d.tcpCount)} />
+        <StatCard icon={Clock} label={t("word-uptime")} value={data && s(d.upTime)} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

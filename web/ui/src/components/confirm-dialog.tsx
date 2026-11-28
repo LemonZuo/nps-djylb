@@ -15,20 +15,27 @@ import {
 // replaces the old UI's window-level confirm boxes without threading
 // open-state through every action button. subject names the row being acted
 // on ("#12 web"), so a generic "delete it?" still says what "it" is.
+// destructive paints the confirm button red for irreversible actions.
 export function useConfirm(): {
-  confirm: (message: string, subject?: string) => Promise<boolean>
+  confirm: (
+    message: string,
+    subject?: string,
+    opts?: { destructive?: boolean },
+  ) => Promise<boolean>
   dialog: React.ReactNode
 } {
   const { t } = useTranslation()
   const [message, setMessage] = useState<string | null>(null)
   const [subject, setSubject] = useState<string | undefined>(undefined)
+  const [destructive, setDestructive] = useState(false)
   const resolver = useRef<((ok: boolean) => void) | null>(null)
 
-  const confirm = useCallback((msg: string, subj?: string) => {
+  const confirm = useCallback((msg: string, subj?: string, opts?: { destructive?: boolean }) => {
     // A second confirm while one is open answers the first with "no".
     resolver.current?.(false)
     setMessage(msg)
     setSubject(subj)
+    setDestructive(!!opts?.destructive)
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve
     })
@@ -54,7 +61,12 @@ export function useConfirm(): {
           <Button variant="outline" onClick={() => close(false)}>
             {t("word-cancel")}
           </Button>
-          <Button onClick={() => close(true)}>{t("word-alert-confirm")}</Button>
+          <Button
+            variant={destructive ? "destructive" : "default"}
+            onClick={() => close(true)}
+          >
+            {t("word-alert-confirm")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

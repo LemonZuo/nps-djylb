@@ -34,6 +34,7 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
 import { copyText, formatBytes, formatFlowRemain } from "@/lib/format"
 import { useReturnState } from "@/lib/nav"
+import { cn } from "@/lib/utils"
 
 // The old index/hlist.html column matrix, defaults included. The boolean
 // feature columns are hidden by default and toggle on click like the old
@@ -404,7 +405,7 @@ export default function HostsPage() {
   const columnCount = headers.length
 
   const clearCell = async (h: HostView, mode: string) => {
-    if (await confirm(t("clear"), hostSubject(h))) {
+    if (await confirm(t("clear"), hostSubject(h), { destructive: true })) {
       act.mutate(() => api.hosts.clear(h.id, mode))
     }
   }
@@ -496,7 +497,7 @@ export default function HostsPage() {
                 {visible("clientId") && (
                   <TableCell
                     className={row.client.verifyKey ? "cursor-pointer text-xs" : "text-xs"}
-                    title={row.client.verifyKey ? t("word-copy") : undefined}
+                    title={row.client.verifyKey ? t("ui-copy-vkey") : undefined}
                     onClick={() => row.client.verifyKey && void copyText(row.client.verifyKey)}
                   >
                     {row.client.id} {row.client.remark && `(${row.client.remark})`}
@@ -504,8 +505,8 @@ export default function HostsPage() {
                 )}
                 {visible("remark") && (
                   <TableCell
-                    className="max-w-32 cursor-pointer truncate"
-                    title={t("word-copy")}
+                    className={cn("max-w-32 truncate", row.remark && "cursor-pointer")}
+                    title={row.remark ? t("word-copy") : undefined}
                     onClick={() => row.remark && void copyText(row.remark)}
                   >
                     {row.remark}
@@ -513,8 +514,11 @@ export default function HostsPage() {
                 )}
                 {visible("clientVerifyKey") && (
                   <TableCell
-                    className="max-w-36 cursor-pointer truncate font-mono text-xs"
-                    title={t("word-copy")}
+                    className={cn(
+                      "max-w-36 truncate font-mono text-xs",
+                      row.client.verifyKey && "cursor-pointer",
+                    )}
+                    title={row.client.verifyKey ? t("word-copy") : undefined}
                     onClick={() => row.client.verifyKey && void copyText(row.client.verifyKey)}
                   >
                     {row.client.verifyKey}
@@ -549,9 +553,12 @@ export default function HostsPage() {
                 )}
                 {visible("target") && (
                   <TableCell
-                    className="max-w-40 cursor-pointer truncate font-mono text-xs"
-                    title={t("word-copy")}
-                    onClick={() => void copyText(row.target.target)}
+                    className={cn(
+                      "max-w-40 truncate font-mono text-xs",
+                      row.target.target && "cursor-pointer",
+                    )}
+                    title={row.target.target ? t("word-copy") : undefined}
+                    onClick={() => row.target.target && void copyText(row.target.target)}
                   >
                     {row.target.target}
                   </TableCell>
@@ -667,7 +674,7 @@ export default function HostsPage() {
                       {row.isClose ? (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-start")}
                           onClick={async () => {
                             if (await confirm(t("start"), hostSubject(row))) {
@@ -675,12 +682,12 @@ export default function HostsPage() {
                             }
                           }}
                         >
-                          <Play className="size-3.5" />
+                          <Play className="size-4" />
                         </Button>
                       ) : (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-stop")}
                           onClick={async () => {
                             if (await confirm(t("stop"), hostSubject(row))) {
@@ -688,35 +695,37 @@ export default function HostsPage() {
                             }
                           }}
                         >
-                          <Square className="size-3.5" />
+                          <Square className="size-4" />
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon-xs" title={t("word-edit")} asChild>
+                      <Button variant="ghost" size="icon-sm" title={t("word-edit")} asChild>
                         <Link to={`/hosts/${row.id}/edit`} state={returnState}>
-                          <Pencil className="size-3.5" />
+                          <Pencil className="size-4" />
                         </Link>
                       </Button>
                       {isAdmin && (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-clearflow")}
                           onClick={() => void clearCell(row, "flow")}
                         >
-                          <Eraser className="size-3.5" />
+                          <Eraser className="size-4" />
                         </Button>
                       )}
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         title={t("word-delete")}
                         onClick={async () => {
-                          if (await confirm(t("delete"), hostSubject(row))) {
+                          if (
+                            await confirm(t("delete"), hostSubject(row), { destructive: true })
+                          ) {
                             act.mutate(() => api.hosts.remove(row.id))
                           }
                         }}
                       >
-                        <Trash2 className="size-3.5 text-destructive" />
+                        <Trash2 className="size-4 text-destructive" />
                       </Button>
                     </div>
                   </TableCell>

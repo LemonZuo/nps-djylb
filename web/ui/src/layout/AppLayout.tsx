@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { Suspense, useEffect, useState } from "react"
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useTheme } from "next-themes"
@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Tip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
@@ -135,6 +136,15 @@ function SidebarHeader({ collapsed }: { collapsed?: boolean }) {
           {bootstrap && <span className="text-xs text-muted-foreground">v{bootstrap.version}</span>}
         </>
       )}
+    </div>
+  )
+}
+
+function PageFallback() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-64 w-full" />
     </div>
   )
 }
@@ -251,7 +261,10 @@ export default function AppLayout() {
         </header>
 
         <main className="flex-1 overflow-x-auto p-4 md:p-6">
-          <Outlet />
+          {/* Pages are lazy chunks; keep the shell up while one loads. */}
+          <Suspense fallback={<PageFallback />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

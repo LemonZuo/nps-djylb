@@ -49,17 +49,8 @@ import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
 import { copyText, formatBytes, formatFlowRemain } from "@/lib/format"
 import { useReturnState } from "@/lib/nav"
-
-export const TUNNEL_MODES = [
-  "tcp",
-  "udp",
-  "httpProxy",
-  "socks5",
-  "mixProxy",
-  "secret",
-  "p2p",
-  "file",
-] as const
+import { cn } from "@/lib/utils"
+import { TUNNEL_MODES } from "./modes"
 
 // The old index/list.html column matrix; which columns exist at all also
 // depends on the ?type= filter, so the defs are built per mode below.
@@ -524,7 +515,7 @@ export default function TunnelsPage() {
   const columnCount = headers.length
 
   const clearCell = async (row: TunnelView, m: string) => {
-    if (await confirm(t("clear"), tunnelSubject(row, t))) {
+    if (await confirm(t("clear"), tunnelSubject(row, t), { destructive: true })) {
       act.mutate(() => api.tunnels.clear(row.id, m))
     }
   }
@@ -592,6 +583,8 @@ export default function TunnelsPage() {
       <SimpleTable loading={isLoading} empty={rows.length === 0} headers={headers}>
         {rows.map((row) => {
           const items = accessItems(row, host)
+          // Only secret/p2p carry an identification key worth showing.
+          const password = row.mode === "secret" || row.mode === "p2p" ? row.password : ""
           const totalFlow = row.flow.inletFlow + row.flow.exportFlow
           const clearable = (
             text: React.ReactNode,
@@ -640,7 +633,7 @@ export default function TunnelsPage() {
                 {visible("clientId") && (
                   <TableCell
                     className={row.client.verifyKey ? "cursor-pointer text-xs" : "text-xs"}
-                    title={row.client.verifyKey ? t("word-copy") : undefined}
+                    title={row.client.verifyKey ? t("ui-copy-vkey") : undefined}
                     onClick={() => row.client.verifyKey && void copyText(row.client.verifyKey)}
                   >
                     {row.client.id} {row.client.remark && `(${row.client.remark})`}
@@ -648,8 +641,8 @@ export default function TunnelsPage() {
                 )}
                 {visible("remark") && (
                   <TableCell
-                    className="max-w-32 cursor-pointer truncate"
-                    title={t("word-copy")}
+                    className={cn("max-w-32 truncate", row.remark && "cursor-pointer")}
+                    title={row.remark ? t("word-copy") : undefined}
                     onClick={() => row.remark && void copyText(row.remark)}
                   >
                     {row.remark}
@@ -657,8 +650,11 @@ export default function TunnelsPage() {
                 )}
                 {visible("clientVerifyKey") && (
                   <TableCell
-                    className="max-w-36 cursor-pointer truncate font-mono text-xs"
-                    title={t("word-copy")}
+                    className={cn(
+                      "max-w-36 truncate font-mono text-xs",
+                      row.client.verifyKey && "cursor-pointer",
+                    )}
+                    title={row.client.verifyKey ? t("word-copy") : undefined}
                     onClick={() => row.client.verifyKey && void copyText(row.client.verifyKey)}
                   >
                     {row.client.verifyKey}
@@ -695,9 +691,12 @@ export default function TunnelsPage() {
                 )}
                 {visible("target") && (
                   <TableCell
-                    className="max-w-40 cursor-pointer truncate font-mono text-xs"
-                    title={t("word-copy")}
-                    onClick={() => void copyText(row.target.target)}
+                    className={cn(
+                      "max-w-40 truncate font-mono text-xs",
+                      row.target.target && "cursor-pointer",
+                    )}
+                    title={row.target.target ? t("word-copy") : undefined}
+                    onClick={() => row.target.target && void copyText(row.target.target)}
                   >
                     {row.target.target}
                   </TableCell>
@@ -711,11 +710,11 @@ export default function TunnelsPage() {
                 )}
                 {visible("password") && (
                   <TableCell
-                    className="max-w-32 cursor-pointer truncate font-mono text-xs"
-                    title={t("word-copy")}
-                    onClick={() => row.password && void copyText(row.password)}
+                    className={cn("max-w-32 truncate font-mono text-xs", password && "cursor-pointer")}
+                    title={password ? t("word-copy") : undefined}
+                    onClick={() => password && void copyText(password)}
                   >
-                    {row.mode === "secret" || row.mode === "p2p" ? row.password : ""}
+                    {password}
                   </TableCell>
                 )}
                 {visible("localPath") && (
@@ -832,7 +831,7 @@ export default function TunnelsPage() {
                       {row.status ? (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-stop")}
                           onClick={async () => {
                             if (await confirm(t("stop"), tunnelSubject(row, t))) {
@@ -840,12 +839,12 @@ export default function TunnelsPage() {
                             }
                           }}
                         >
-                          <Square className="size-3.5" />
+                          <Square className="size-4" />
                         </Button>
                       ) : (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-start")}
                           onClick={async () => {
                             if (await confirm(t("start"), tunnelSubject(row, t))) {
@@ -853,35 +852,37 @@ export default function TunnelsPage() {
                             }
                           }}
                         >
-                          <Play className="size-3.5" />
+                          <Play className="size-4" />
                         </Button>
                       )}
-                      <Button variant="ghost" size="icon-xs" title={t("word-edit")} asChild>
+                      <Button variant="ghost" size="icon-sm" title={t("word-edit")} asChild>
                         <Link to={`/tunnels/${row.id}/edit`} state={returnState}>
-                          <Pencil className="size-3.5" />
+                          <Pencil className="size-4" />
                         </Link>
                       </Button>
                       {isAdmin && (
                         <Button
                           variant="ghost"
-                          size="icon-xs"
+                          size="icon-sm"
                           title={t("word-clearflow")}
                           onClick={() => void clearCell(row, "flow")}
                         >
-                          <Eraser className="size-3.5" />
+                          <Eraser className="size-4" />
                         </Button>
                       )}
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
                         title={t("word-delete")}
                         onClick={async () => {
-                          if (await confirm(t("delete"), tunnelSubject(row, t))) {
+                          if (
+                            await confirm(t("delete"), tunnelSubject(row, t), { destructive: true })
+                          ) {
                             act.mutate(() => api.tunnels.remove(row.id))
                           }
                         }}
                       >
-                        <Trash2 className="size-3.5 text-destructive" />
+                        <Trash2 className="size-4 text-destructive" />
                       </Button>
                     </div>
                   </TableCell>

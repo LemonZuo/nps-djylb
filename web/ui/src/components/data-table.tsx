@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Columns3,
   Search,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -205,12 +206,27 @@ export function SearchBox({
     >
       <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
-        className="w-48 pl-8 md:w-64"
+        className="w-48 pr-8 pl-8 md:w-64"
         placeholder={t("ui-search")}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => onChange(draft)}
       />
+      {draft && (
+        <button
+          type="button"
+          aria-label={t("word-clear")}
+          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground"
+          // Keep focus in the input so its blur doesn't re-apply the old text.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setDraft("")
+            onChange("")
+          }}
+        >
+          <X className="size-4" />
+        </button>
+      )}
     </form>
   )
 }

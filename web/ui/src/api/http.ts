@@ -1,3 +1,4 @@
+import i18n from "@/i18n"
 import type { Envelope } from "./types"
 
 // Thin fetch wrapper for the /api/v1 JSON API.
@@ -67,11 +68,18 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   if (token) headers["Authorization"] = `Bearer ${token}`
   if (opts.body !== undefined) headers["Content-Type"] = "application/json"
 
-  const res = await fetch(url, {
-    method: opts.method ?? "GET",
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  })
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: opts.method ?? "GET",
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    })
+  } catch {
+    // fetch only rejects when no response arrived at all (server down,
+    // network gone); the browser's "Failed to fetch" is untranslated.
+    throw new ApiError(0, -1, i18n.t("ui-network-error"), null)
+  }
 
   // Binary endpoints (the TOTP QR code) are fetched directly, not through
   // here, so everything that arrives is an envelope.
@@ -81,7 +89,10 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     if (res.status === 401 && !opts.skipUnauthorizedHandler) {
       onUnauthorized?.()
     }
-    throw new ApiError(res.status, env?.code ?? -1, env?.message ?? res.statusText, env?.data)
+    // A non-envelope body (e.g. a reverse proxy's 502 page) has no message,
+    // and statusText is empty over HTTP/2 — fall back to the status code.
+    const message = env ? env.message : res.statusText || `HTTP ${res.status}`
+    throw new ApiError(res.status, env?.code ?? -1, message, env?.data)
   }
   return env.data
 }

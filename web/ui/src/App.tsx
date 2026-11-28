@@ -1,17 +1,34 @@
-import { Navigate, Route, Routes, useSearchParams } from "react-router-dom"
+import { lazy, Suspense } from "react"
+import { Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom"
 import { useAuth } from "@/auth/AuthContext"
-import LoginPage from "@/pages/login/LoginPage"
-import RegisterPage from "@/pages/login/RegisterPage"
 import AppLayout from "@/layout/AppLayout"
-import DashboardPage from "@/pages/dashboard/DashboardPage"
-import ClientsPage from "@/pages/clients/ClientsPage"
-import ClientFormPage from "@/pages/clients/ClientFormPage"
-import TunnelsPage from "@/pages/tunnels/TunnelsPage"
-import TunnelFormPage from "@/pages/tunnels/TunnelFormPage"
-import HostsPage from "@/pages/hosts/HostsPage"
-import HostFormPage from "@/pages/hosts/HostFormPage"
-import GlobalPage from "@/pages/global/GlobalPage"
-import BansPage from "@/pages/global/BansPage"
+
+// Every page is its own chunk: the login screen no longer downloads the whole
+// admin UI, and each page loads on first visit. AppLayout stays in the main
+// chunk and shows its own fallback around the outlet.
+const LoginPage = lazy(() => import("@/pages/login/LoginPage"))
+const RegisterPage = lazy(() => import("@/pages/login/RegisterPage"))
+const DashboardPage = lazy(() => import("@/pages/dashboard/DashboardPage"))
+const ClientsPage = lazy(() => import("@/pages/clients/ClientsPage"))
+const ClientFormPage = lazy(() => import("@/pages/clients/ClientFormPage"))
+const TunnelsPage = lazy(() => import("@/pages/tunnels/TunnelsPage"))
+const TunnelFormPage = lazy(() => import("@/pages/tunnels/TunnelFormPage"))
+const HostsPage = lazy(() => import("@/pages/hosts/HostsPage"))
+const HostFormPage = lazy(() => import("@/pages/hosts/HostFormPage"))
+const GlobalPage = lazy(() => import("@/pages/global/GlobalPage"))
+const BansPage = lazy(() => import("@/pages/global/BansPage"))
+
+// RedirectToLogin keeps the requested page (expired session, bookmarked deep
+// link) so the login can return there. After an explicit logout it doesn't:
+// whoever signs in next starts at the dashboard.
+function RedirectToLogin() {
+  const location = useLocation()
+  const { signedOut } = useAuth()
+  const from = location.pathname + location.search
+  return (
+    <Navigate to="/login" replace state={signedOut || from === "/" ? undefined : { from }} />
+  )
+}
 
 // The sidebar's tunnel entries and the client list's jump links differ only in
 // the query string, which would otherwise reuse the mounted list with its old
@@ -32,11 +49,13 @@ export default function App() {
 
   if (!user) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="*" element={<RedirectToLogin />} />
+        </Routes>
+      </Suspense>
     )
   }
 

@@ -391,7 +391,9 @@ export default function HostFormPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">HTTPS</CardTitle>
+          {/* HTTPS/TLS switches plus CORS and compat mode, which apply to
+              plain HTTP as well — hence not titled "HTTPS". */}
+          <CardTitle className="text-base">{t("ui-section-advanced")}</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           {/* The old form hid the HTTPS controls for scheme=http, and the TLS
@@ -475,6 +477,7 @@ export default function HostFormPage() {
                 <Label>{t("word-flowlimit")} (MB)</Label>
                 <Input
                   type="number"
+                  min={0}
                   value={form.flowLimit}
                   onChange={(e) => set("flowLimit", e.target.value)}
                   placeholder={t("info-unrestricted")}
