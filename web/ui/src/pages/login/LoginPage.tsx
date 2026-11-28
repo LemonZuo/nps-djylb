@@ -53,7 +53,7 @@ export default function LoginPage() {
       retry.current = { offset: c.serverTime - Date.now() }
       lastAttempt.current = Date.now()
     } catch {
-      toast.error(t("ui-loading"))
+      toast.error(t("ui-load-failed"))
     }
   }, [t])
 
@@ -188,7 +188,7 @@ export default function LoginPage() {
                     <img
                       src={captcha.image}
                       alt="captcha"
-                      className="h-9 cursor-pointer rounded border"
+                      className="h-8 cursor-pointer rounded border"
                       onClick={() => void refreshCaptcha()}
                     />
                   </Tip>

@@ -157,7 +157,7 @@ export default function BansPage() {
                     variant="ghost"
                     size="xs"
                     onClick={async () => {
-                      if (await confirm(t("unban"))) {
+                      if (await confirm(t("unban"), b.key)) {
                         act.mutate(() => api.auth.unban(b.key))
                       }
                     }}

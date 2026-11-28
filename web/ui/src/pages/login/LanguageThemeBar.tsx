@@ -38,8 +38,8 @@ export function LoginFooter() {
 // Shared corner controls for the unauthenticated pages.
 export function LanguageThemeBar() {
   const { t, i18n } = useTranslation()
-  const { theme, setTheme } = useTheme()
-  const isDark = theme === "dark"
+  const { resolvedTheme, setTheme } = useTheme()
+  const isDark = resolvedTheme === "dark"
 
   return (
     <div className="absolute top-4 right-4 flex gap-1">

@@ -10,20 +10,25 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-// useConfirm returns an imperative confirm(message) that resolves to the
-// user's choice, plus the dialog element to mount once per page. It replaces
-// the old UI's window-level confirm boxes without threading open-state through
-// every action button.
+// useConfirm returns an imperative confirm(message, subject?) that resolves to
+// the user's choice, plus the dialog element to mount once per page. It
+// replaces the old UI's window-level confirm boxes without threading
+// open-state through every action button. subject names the row being acted
+// on ("#12 web"), so a generic "delete it?" still says what "it" is.
 export function useConfirm(): {
-  confirm: (message: string) => Promise<boolean>
+  confirm: (message: string, subject?: string) => Promise<boolean>
   dialog: React.ReactNode
 } {
   const { t } = useTranslation()
   const [message, setMessage] = useState<string | null>(null)
+  const [subject, setSubject] = useState<string | undefined>(undefined)
   const resolver = useRef<((ok: boolean) => void) | null>(null)
 
-  const confirm = useCallback((msg: string) => {
+  const confirm = useCallback((msg: string, subj?: string) => {
+    // A second confirm while one is open answers the first with "no".
+    resolver.current?.(false)
     setMessage(msg)
+    setSubject(subj)
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve
     })
@@ -42,6 +47,9 @@ export function useConfirm(): {
           <DialogTitle>{t("ui-confirm-title")}</DialogTitle>
           <DialogDescription>{message}</DialogDescription>
         </DialogHeader>
+        {subject && (
+          <p className="rounded-md bg-muted px-3 py-2 font-mono text-sm break-all">{subject}</p>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)}>
             {t("word-cancel")}

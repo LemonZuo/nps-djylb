@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
-import { useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { useParams, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api } from "@/api/endpoints"
 import type { HostRequest } from "@/api/types"
 import { useAuth } from "@/auth/AuthContext"
+import { FormLoading } from "@/components/form-loading"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -19,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { useReturnTo } from "@/lib/nav"
 import { ClientPicker } from "../tunnels/ClientPicker"
 
 interface FormState {
@@ -110,7 +112,6 @@ function pemDropHandler(setValue: (v: string) => void) {
 export default function HostFormPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const navigate = useNavigate()
   const params = useParams()
   const [searchParams] = useSearchParams()
   const id = params.id ? Number(params.id) : null
@@ -124,15 +125,21 @@ export default function HostFormPage() {
     id === null && presetClientId ? { ...EMPTY, clientId: Number(presetClientId) } : EMPTY,
   )
   const [busy, setBusy] = useState(false)
+  const back = useReturnTo(presetClientId ? `/hosts?clientId=${presetClientId}` : "/hosts")
 
-  const { data: existing } = useQuery({
+  // gcTime 0: every visit loads the record fresh, so the one-shot fill below
+  // never starts from a stale cached copy (e.g. right after a save).
+  const [loaded, setLoaded] = useState(id === null)
+  const { data: existing, error } = useQuery({
     queryKey: ["host", id],
     enabled: id !== null,
+    gcTime: 0,
     queryFn: () => api.hosts.getOne(id!),
   })
 
   useEffect(() => {
-    if (!existing) return
+    if (!existing || loaded) return
+    setLoaded(true)
     setForm({
       clientId: existing.client.id,
       host: existing.host,
@@ -161,7 +168,7 @@ export default function HostFormPage() {
       timeLimit: unixToLocal(existing.flow.timeLimit),
       flowReset: false,
     })
-  }, [existing])
+  }, [existing, loaded])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -213,7 +220,7 @@ export default function HostFormPage() {
         await api.hosts.update(id, req)
         toast.success(t("modifiedsuccess"))
       }
-      navigate("/hosts")
+      back()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {
@@ -223,6 +230,8 @@ export default function HostFormPage() {
 
   const httpsEnabled = form.scheme !== "http"
   const showTls = httpsEnabled && !form.httpsJustProxy
+
+  if (!loaded) return <FormLoading error={error} onBack={back} />
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4">
@@ -510,7 +519,7 @@ export default function HostFormPage() {
             {t("word-add")}
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={() => navigate("/hosts")}>
+        <Button type="button" variant="outline" onClick={back}>
           {t("word-cancel")}
         </Button>
       </div>

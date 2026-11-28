@@ -7,6 +7,7 @@ import { RefreshCw } from "lucide-react"
 import { api } from "@/api/endpoints"
 import type { ClientRequest } from "@/api/types"
 import { useAuth } from "@/auth/AuthContext"
+import { FormLoading } from "@/components/form-loading"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -91,14 +92,19 @@ export default function ClientFormPage() {
   )
   const [busy, setBusy] = useState(false)
 
-  const { data: existing } = useQuery({
+  // gcTime 0: every visit loads the record fresh, so the one-shot fill below
+  // never starts from a stale cached copy (e.g. right after a save).
+  const [loaded, setLoaded] = useState(id === null)
+  const { data: existing, error } = useQuery({
     queryKey: ["client", id],
     enabled: id !== null,
+    gcTime: 0,
     queryFn: () => api.clients.getOne(id!),
   })
 
   useEffect(() => {
-    if (!existing) return
+    if (!existing || loaded) return
+    setLoaded(true)
     setForm({
       remark: existing.remark,
       verifyKey: existing.verifyKey ?? "",
@@ -118,7 +124,7 @@ export default function ClientFormPage() {
       timeLimit: unixToLocal(existing.flow.timeLimit),
       flowReset: false,
     })
-  }, [existing])
+  }, [existing, loaded])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -168,6 +174,8 @@ export default function ClientFormPage() {
       setBusy(false)
     }
   }
+
+  if (!loaded) return <FormLoading error={error} onBack={() => navigate("/clients")} />
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4">

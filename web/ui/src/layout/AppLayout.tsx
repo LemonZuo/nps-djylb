@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useTheme } from "next-themes"
@@ -141,7 +141,9 @@ function SidebarHeader({ collapsed }: { collapsed?: boolean }) {
 
 export default function AppLayout() {
   const { t, i18n } = useTranslation()
-  const { theme, setTheme } = useTheme()
+  // resolvedTheme, not theme: with the "system" default, theme is never
+  // "dark" and the toggle's first click would be a no-op on a dark OS.
+  const { resolvedTheme, setTheme } = useTheme()
   const { user, logout } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   // Desktop sidebar collapse, like the old Inspinia navbar-minimalize button.
@@ -155,13 +157,18 @@ export default function AppLayout() {
     })
   }
 
-  const isDark = theme === "dark"
+  const isDark = resolvedTheme === "dark"
+
+  // The login page titles the tab; take it back once inside the app.
+  useEffect(() => {
+    document.title = t("title-admin")
+  }, [t])
 
   return (
     <div className="flex min-h-screen">
       <aside
         className={cn(
-          "hidden shrink-0 flex-col border-r bg-background transition-[width] duration-200 md:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col overflow-y-auto border-r bg-background transition-[width] duration-200 md:flex",
           collapsed ? "w-14" : "w-44",
         )}
       >
@@ -170,10 +177,10 @@ export default function AppLayout() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-2 border-b px-4">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="md:hidden">
+              <Button variant="ghost" size="icon" className="md:hidden" aria-label={t("ui-menu")}>
                 <Menu className="size-5" />
               </Button>
             </SheetTrigger>
@@ -188,6 +195,7 @@ export default function AppLayout() {
             variant="ghost"
             size="icon"
             className="hidden md:inline-flex"
+            title={t("ui-toggle-sidebar")}
             onClick={toggleCollapsed}
           >
             <Menu className="size-5" />

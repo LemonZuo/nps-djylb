@@ -5,6 +5,7 @@ import type { ECharts, EChartsOption } from "echarts"
 import { useTheme } from "next-themes"
 import { Activity, Clock, MonitorSmartphone, Wifi } from "lucide-react"
 import { api } from "@/api/endpoints"
+import { useAuth } from "@/auth/AuthContext"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatBytes, formatRate } from "@/lib/format"
 
@@ -31,8 +32,10 @@ function StatCard({
 }
 
 // echarts is ~1 MB minified; loading it on demand keeps it out of the main
-// chunk that the login page pays for. The instance survives data refreshes
-// (setOption only) so the 5-second dashboard poll doesn't flicker the charts.
+// chunk that the login page pays for. The instance survives data refreshes and
+// updates merge into it (no notMerge), so the dashboard poll keeps the user's
+// legend toggles and an open tooltip instead of rebuilding the chart. Callers
+// memoize option so unrelated re-renders don't reach setOption at all.
 function EChart({ option, className }: { option: EChartsOption; className?: string }) {
   const { resolvedTheme } = useTheme()
   const ref = useRef<HTMLDivElement>(null)
@@ -48,18 +51,20 @@ function EChart({ option, className }: { option: EChartsOption; className?: stri
       chartRef.current = echarts.init(el, resolvedTheme === "dark" ? "dark" : undefined)
       setReady((n) => n + 1)
     })
-    const onResize = () => chartRef.current?.resize()
-    window.addEventListener("resize", onResize)
+    // The container also changes width without a window resize (sidebar
+    // collapse), so watch the element itself.
+    const observer = new ResizeObserver(() => chartRef.current?.resize())
+    observer.observe(el)
     return () => {
       disposed = true
-      window.removeEventListener("resize", onResize)
+      observer.disconnect()
       chartRef.current?.dispose()
       chartRef.current = null
     }
   }, [resolvedTheme])
 
   useEffect(() => {
-    chartRef.current?.setOption({ backgroundColor: "transparent", ...option }, true)
+    chartRef.current?.setOption({ backgroundColor: "transparent", ...option })
   }, [option, ready])
 
   return <div ref={ref} className={className ?? "h-72 w-full"} />
@@ -174,10 +179,16 @@ function pieOption(
 
 export default function DashboardPage() {
   const { t } = useTranslation()
+  const { user } = useAuth()
+  // Non-admins only get the connection-configuration subset from the server
+  // (no fleet counters, system metrics or history), so they see just that
+  // card — like the old UI's separate non-admin dashboard. It is static, so
+  // it isn't polled either.
+  const isAdmin = !!user?.isAdmin
   const { data } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => api.dashboard.data(),
-    refetchInterval: 5_000,
+    refetchInterval: isAdmin ? 5_000 : false,
   })
   const { data: bootstrap } = useQuery({ queryKey: ["bootstrap"], queryFn: api.meta.bootstrap })
   // History sampling only runs with system_info_display on; an empty list
@@ -185,6 +196,7 @@ export default function DashboardPage() {
   const { data: history } = useQuery({
     queryKey: ["dashboard-history"],
     queryFn: api.dashboard.history,
+    enabled: isAdmin,
     refetchInterval: 60_000,
   })
 
@@ -203,16 +215,56 @@ export default function DashboardPage() {
   }, [bootstrap])
 
   const rows = useMemo(() => history?.rows ?? [], [history])
-  const num = (r: Record<string, unknown>, k: string) => {
-    const v = r[k]
-    return typeof v === "number" ? v : 0
-  }
-  const times = useMemo(() => rows.map((r) => String(r.time ?? "")), [rows])
-  const col = (k: string) => rows.map((r) => num(r, k))
   // tcp/udp CurrEstab come from ProtoCounters, which some platforms (e.g.
   // Darwin) don't provide — hide the connections chart instead of drawing 0.
   const hasConnHistory = rows.some((r) => typeof r.tcp === "number" || typeof r.udp === "number")
 
+  // History only changes once a minute; memoizing keeps the 5-second
+  // dashboard poll from pushing identical options into every line chart.
+  const lineCharts = useMemo(() => {
+    const times = rows.map((r) => String(r.time ?? ""))
+    const col = (k: string) =>
+      rows.map((r) => {
+        const v = r[k]
+        return typeof v === "number" ? v : 0
+      })
+    const pct = (v: number) => `${v} %`
+    return {
+      load: lineOption(
+        times,
+        [
+          { name: t("word-loadavg1"), data: col("load1") },
+          { name: t("word-loadavg5"), data: col("load5") },
+          { name: t("word-loadavg15"), data: col("load15") },
+        ],
+        (v) => v.toFixed(2),
+      ),
+      cpu: lineOption(times, [{ name: t("word-cpu"), data: col("cpu") }], pct),
+      memory: lineOption(
+        times,
+        [
+          { name: t("word-memory"), data: col("virtual_mem") },
+          { name: t("word-swapmemory"), data: col("swap_mem") },
+        ],
+        pct,
+      ),
+      conn: lineOption(times, [
+        { name: "TCP", data: col("tcp") },
+        { name: "UDP", data: col("udp") },
+      ]),
+      bandwidth: lineOption(
+        times,
+        [
+          { name: t("word-inbandwidth"), data: col("io_recv") },
+          { name: t("word-outbandwidth"), data: col("io_send") },
+        ],
+        formatRate,
+      ),
+    }
+  }, [rows, t])
+
+  // The pies track live counters, so they are rebuilt each poll; merged
+  // updates keep any legend toggles.
   const flowPie = pieOption(
     t("word-trafficstatistics"),
     [
@@ -231,6 +283,42 @@ export default function DashboardPage() {
     { name: t("scheme-p2p"), value: n(d.p2pCount) },
   ])
 
+  const configCard = (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{t("word-configurationinformation")}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <InfoRow label={t("word-bridgingmode")} value={bridgeMode} />
+        <InfoRow
+          label={t("word-httpports")}
+          value={`${s(d.httpProxyPort)} / ${s(d.httpsProxyPort)}`}
+        />
+        <InfoRow
+          label={t("word-iprestriction")}
+          value={d.ipLimit === "true" ? t("word-true") : t("word-false")}
+        />
+        <InfoRow label={t("word-trafficdatapersistence")} value={s(d.flowStoreInterval)} />
+        <InfoRow label={t("word-loglevel")} value={s(d.logLevel)} />
+        <InfoRow label={t("word-p2paddr")} value={s(d.p2pAddr)} />
+        <InfoRow
+          label={t("word-serverip")}
+          value={`${s(d.p2pIp)} | ${s(d.serverIpv4)} | ${s(d.serverIpv6)}`}
+        />
+        <InfoRow label={t("word-serverversion")} value={`${s(d.version)} (${s(d.minVersion)})`} />
+      </CardContent>
+    </Card>
+  )
+
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold">{t("word-dashboard")}</h1>
+        <div className="grid gap-4 lg:grid-cols-2">{configCard}</div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">{t("word-dashboard")}</h1>
@@ -243,30 +331,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("word-configurationinformation")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <InfoRow label={t("word-bridgingmode")} value={bridgeMode} />
-            <InfoRow
-              label={t("word-httpports")}
-              value={`${s(d.httpProxyPort)} / ${s(d.httpsProxyPort)}`}
-            />
-            <InfoRow
-              label={t("word-iprestriction")}
-              value={d.ipLimit === "true" ? t("word-true") : t("word-false")}
-            />
-            <InfoRow label={t("word-trafficdatapersistence")} value={s(d.flowStoreInterval)} />
-            <InfoRow label={t("word-loglevel")} value={s(d.logLevel)} />
-            <InfoRow label={t("word-p2paddr")} value={s(d.p2pAddr)} />
-            <InfoRow
-              label={t("word-serverip")}
-              value={`${s(d.p2pIp)} | ${s(d.serverIpv4)} | ${s(d.serverIpv6)}`}
-            />
-            <InfoRow label={t("word-serverversion")} value={`${s(d.version)} (${s(d.minVersion)})`} />
-          </CardContent>
-        </Card>
+        {configCard}
 
         <Card>
           <CardHeader>
@@ -287,52 +352,21 @@ export default function DashboardPage() {
       {rows.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
           <ChartCard title={t("word-load")}>
-            <EChart
-              option={lineOption(times, [
-                { name: t("word-loadavg1"), data: col("load1") },
-                { name: t("word-loadavg5"), data: col("load5") },
-                { name: t("word-loadavg15"), data: col("load15") },
-              ])}
-            />
+            <EChart option={lineCharts.load} />
           </ChartCard>
           <ChartCard title={t("word-cpu")}>
-            <EChart
-              option={lineOption(times, [{ name: t("word-cpu"), data: col("cpu") }], (v) => `${v} %`)}
-            />
+            <EChart option={lineCharts.cpu} />
           </ChartCard>
           <ChartCard title={t("word-memory")}>
-            <EChart
-              option={lineOption(
-                times,
-                [
-                  { name: t("word-memory"), data: col("virtual_mem") },
-                  { name: t("word-swapmemory"), data: col("swap_mem") },
-                ],
-                (v) => `${v} %`,
-              )}
-            />
+            <EChart option={lineCharts.memory} />
           </ChartCard>
           {hasConnHistory && (
             <ChartCard title={t("word-connections_established")}>
-              <EChart
-                option={lineOption(times, [
-                  { name: "TCP", data: col("tcp") },
-                  { name: "UDP", data: col("udp") },
-                ])}
-              />
+              <EChart option={lineCharts.conn} />
             </ChartCard>
           )}
           <ChartCard title={t("word-bandwidth")}>
-            <EChart
-              option={lineOption(
-                times,
-                [
-                  { name: t("word-inbandwidth"), data: col("io_recv") },
-                  { name: t("word-outbandwidth"), data: col("io_send") },
-                ],
-                (v) => formatRate(v),
-              )}
-            />
+            <EChart option={lineCharts.bandwidth} />
           </ChartCard>
         </div>
       )}

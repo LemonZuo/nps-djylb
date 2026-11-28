@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import {
   ArrowDown,
@@ -49,21 +49,25 @@ export interface ListState {
 
 export function useListState(limit = 10) {
   const [state, setState] = useState<ListState>({ offset: 0, limit, search: "" })
-  return {
-    state,
-    setSearch: (search: string) => setState((s) => ({ ...s, search, offset: 0 })),
-    prevPage: () => setState((s) => ({ ...s, offset: Math.max(0, s.offset - s.limit) })),
-    nextPage: () => setState((s) => ({ ...s, offset: s.offset + s.limit })),
-    setLimit: (l: number) => setState((s) => ({ ...s, limit: l, offset: 0 })),
-    // Repeated clicks on one column cycle asc → desc; the backend list
-    // functions take the DTO field names (Id, Remark, TotalFlow, ...).
-    toggleSort: (field: string) =>
-      setState((s) =>
-        s.sort === field
-          ? { ...s, order: s.order === "asc" ? "desc" : "asc", offset: 0 }
-          : { ...s, sort: field, order: "asc", offset: 0 },
-      ),
-  }
+  // Stable action identities: ListFooter's step-back effect depends on onPrev.
+  const actions = useMemo(
+    () => ({
+      setSearch: (search: string) => setState((s) => ({ ...s, search, offset: 0 })),
+      prevPage: () => setState((s) => ({ ...s, offset: Math.max(0, s.offset - s.limit) })),
+      nextPage: () => setState((s) => ({ ...s, offset: s.offset + s.limit })),
+      setLimit: (l: number) => setState((s) => ({ ...s, limit: l, offset: 0 })),
+      // Repeated clicks on one column cycle asc → desc; the backend list
+      // functions take the DTO field names (Id, Remark, TotalFlow, ...).
+      toggleSort: (field: string) =>
+        setState((s): ListState =>
+          s.sort === field
+            ? { ...s, order: s.order === "asc" ? "desc" : "asc", offset: 0 }
+            : { ...s, sort: field, order: "asc", offset: 0 },
+        ),
+    }),
+    [],
+  )
+  return { state, ...actions }
 }
 
 // Column visibility, ported from bootstrap-table's showColumns dropdown. Each
@@ -93,8 +97,8 @@ export function useColumns(storageKey: string, defs: ColumnDef[]) {
     key: storageKey,
     overrides: loadOverrides(storageKey),
   }))
-  // The tunnel page swaps storage keys per ?type= without remounting; reload
-  // the overrides when that happens (render-time derived-state reset).
+  // Reload the overrides if the storage key ever changes under a mounted
+  // table (render-time derived-state reset).
   if (store.key !== storageKey) {
     setStore({ key: storageKey, overrides: loadOverrides(storageKey) })
   }
@@ -227,8 +231,15 @@ export function ListFooter({
   onLimit?: (limit: number) => void
 }) {
   const { t } = useTranslation()
+  const page = Math.floor(state.offset / state.limit) + 1
+  const pages = Math.max(1, Math.ceil(total / state.limit))
+  // Deleting the last row of the last page leaves the offset past the end;
+  // step back instead of showing an empty page with only "previous" enabled.
+  useEffect(() => {
+    if (total > 0 && state.offset >= total) onPrev()
+  }, [total, state.offset, onPrev])
   return (
-    <div className="flex items-center justify-between pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
       <div className="flex items-center gap-3">
         <span className="text-sm text-muted-foreground">{t("ui-total", { total })}</span>
         {onLimit && (
@@ -246,7 +257,10 @@ export function ListFooter({
           </Select>
         )}
       </div>
-      <div className="flex gap-1">
+      <div className="flex items-center gap-1">
+        <span className="mr-2 text-sm text-muted-foreground">
+          {t("ui-page-info", { page, pages })}
+        </span>
         <Button variant="outline" size="sm" disabled={state.offset === 0} onClick={onPrev}>
           <ChevronLeft className="size-4" />
           {t("ui-page-prev")}

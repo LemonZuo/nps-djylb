@@ -1,7 +1,7 @@
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { Link } from "react-router-dom"
 import { useTranslation } from "react-i18next"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   ChevronDown,
@@ -44,7 +44,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
-import { copyText, formatBytes, formatRate } from "@/lib/format"
+import { copyText, formatBytes, formatFlowRemain, formatRate } from "@/lib/format"
 
 // The old client/list.html column matrix, defaults included. Field names in
 // sortField are the backend DTO names server/list.go sorts on.
@@ -70,6 +70,11 @@ const CLIENT_COLUMNS: ColumnDef[] = [
   { key: "option", labelKey: "word-option", defaultVisible: true },
   { key: "show", labelKey: "word-show", defaultVisible: true },
 ]
+
+// clientSubject names a client in confirm dialogs and ping results.
+function clientSubject(c: ClientView): string {
+  return c.remark ? `#${c.id} ${c.remark}` : `#${c.id}`
+}
 
 // bridgeModeLabel ports the old getBridgeMode: "target,actual" renders as
 // "ACTUAL → TARGET" when the negotiated protocol differs from the dialed one.
@@ -126,11 +131,14 @@ function CommandDialog({
 
 // The QR endpoint needs the bearer token, which an <img src> cannot carry;
 // fetch the PNG with it and show a blob URL instead.
+// gcTime 0 drops the entry as soon as the dialog closes, and the effect frees
+// the blob URL with it; a cached entry would hold a revoked URL.
 function QrDialog({ client, onClose }: { client: ClientView | null; onClose: () => void }) {
   const { t } = useTranslation()
-  const { data: url } = useQuery({
+  const { data: url, isError } = useQuery({
     queryKey: ["client-qr", client?.id],
     enabled: !!client,
+    gcTime: 0,
     queryFn: async () => {
       const res = await fetch(apiBasePath() + api.clients.qrcodeUrl(client!.id), {
         headers: { Authorization: `Bearer ${getToken()}` },
@@ -139,6 +147,10 @@ function QrDialog({ client, onClose }: { client: ClientView | null; onClose: () 
       return URL.createObjectURL(await res.blob())
     },
   })
+  useEffect(() => {
+    if (!url) return
+    return () => URL.revokeObjectURL(url)
+  }, [url])
 
   if (!client) return null
   return (
@@ -150,7 +162,9 @@ function QrDialog({ client, onClose }: { client: ClientView | null; onClose: () 
         {url ? (
           <img src={url} alt="TOTP QR" className="mx-auto size-64 rounded bg-white p-2" />
         ) : (
-          <p className="text-center text-sm text-muted-foreground">{t("ui-loading")}</p>
+          <p className="text-center text-sm text-muted-foreground">
+            {isError ? t("ui-load-failed") : t("ui-loading")}
+          </p>
         )}
       </DialogContent>
     </Dialog>
@@ -173,8 +187,7 @@ function ClientDetail({
   const no = t("word-false")
   const clear = (mode: string) => (isAdmin ? () => onClearLimit(mode) : undefined)
   const totalFlow = c.flow.inletFlow + c.flow.exportFlow
-  const flowRemain =
-    c.flow.flowLimit === 0 ? "∞" : formatBytes(c.flow.flowLimit * 1024 * 1024 - totalFlow)
+  const flowRemain = formatFlowRemain(c.flow.flowLimit, totalFlow)
 
   return (
     <div className="bg-muted/30 px-6 py-2 text-xs">
@@ -268,11 +281,15 @@ export default function ClientsPage() {
   const [commandFor, setCommandFor] = useState<ClientView | null>(null)
   const [qrFor, setQrFor] = useState<ClientView | null>(null)
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
+  const [pinging, setPinging] = useState(false)
 
   const { data, isLoading } = useQuery({
     queryKey: ["clients", state],
     queryFn: () => api.clients.list(state),
     refetchInterval: 10_000,
+    // Keep the current page on screen while the next one loads, instead of
+    // flashing the skeleton and a zero total on every page/sort/search.
+    placeholderData: keepPreviousData,
   })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["clients"] })
@@ -298,9 +315,52 @@ export default function ClientsPage() {
     })
   }
 
+  // Ping is read-only: one toast with the result, no "operation success" on
+  // top of it and no list refetch.
   const pingOne = async (c: ClientView) => {
-    const r = await api.clients.ping(c.id)
-    toast.info(`#${c.id} RTT: ${r.rtt} ms`)
+    try {
+      const r = await api.clients.ping(c.id)
+      toast.info(`${clientSubject(c)}  RTT: ${r.rtt} ms`)
+    } catch (err) {
+      toast.error(`${clientSubject(c)}  ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // Ping every online client on this page and report all of them in a single
+  // toast rather than one per client.
+  const pingAll = async () => {
+    const online = rows.filter((c) => c.isConnect)
+    if (online.length === 0) {
+      toast.info(t("ui-nodata"))
+      return
+    }
+    setPinging(true)
+    try {
+      const results = await Promise.allSettled(online.map((c) => api.clients.ping(c.id)))
+      const failed = results.some((r) => r.status === "rejected")
+      const lines = online.map((c, i) => {
+        const r = results[i]
+        const value =
+          r.status === "fulfilled"
+            ? `${r.value.rtt} ms`
+            : r.reason instanceof Error
+              ? r.reason.message
+              : String(r.reason)
+        return (
+          <span key={c.id} className="flex justify-between gap-4">
+            <span className="truncate">{clientSubject(c)}</span>
+            <span className={r.status === "rejected" ? "text-destructive" : undefined}>
+              {value}
+            </span>
+          </span>
+        )
+      })
+      const description = <div className="flex flex-col font-mono text-xs">{lines}</div>
+      if (failed) toast.warning(t("word-ping"), { description })
+      else toast.info(t("word-ping"), { description })
+    } finally {
+      setPinging(false)
+    }
   }
 
   const { visible, toggle } = useColumns("clients", CLIENT_COLUMNS)
@@ -325,8 +385,10 @@ export default function ClientsPage() {
   const columnCount = headers.length
 
   // The old admin lists let you click a flow/limit number to clear it.
-  const clearCell = async (id: number, mode: string) => {
-    if (await confirm(t("clear"))) act.mutate(() => api.clients.clear(id, mode))
+  const clearCell = async (c: ClientView, mode: string) => {
+    if (await confirm(t("clear"), clientSubject(c))) {
+      act.mutate(() => api.clients.clear(c.id, mode))
+    }
   }
 
   return (
@@ -345,7 +407,7 @@ export default function ClientsPage() {
               <Button
                 variant="outline"
                 onClick={async () => {
-                  if (await confirm(t("clear"))) {
+                  if (await confirm(t("clear"), `${t("word-clearflow")} · ${t("word-all")}`)) {
                     act.mutate(() => api.clients.clearAll("flow"))
                   }
                 }}
@@ -353,20 +415,8 @@ export default function ClientsPage() {
                 <Eraser className="size-4" />
                 {t("word-clearflow")}
               </Button>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  act.mutate(async () => {
-                    const online = rows.filter((c) => c.isConnect)
-                    if (online.length === 0) {
-                      toast.info(t("ui-nodata"))
-                      return
-                    }
-                    await Promise.allSettled(online.map((c) => pingOne(c)))
-                  })
-                }
-              >
-                <Radio className="size-4" />
+              <Button variant="outline" disabled={pinging} onClick={() => void pingAll()}>
+                <Radio className={pinging ? "size-4 animate-pulse" : "size-4"} />
                 {t("word-ping")}
               </Button>
             </>
@@ -395,7 +445,7 @@ export default function ClientsPage() {
               <Tip content={t("word-clear")}>
                 <span
                   className="cursor-pointer hover:underline"
-                  onClick={() => void clearCell(c.id, mode)}
+                  onClick={() => void clearCell(c, mode)}
                 >
                   {text}
                 </span>
@@ -410,6 +460,8 @@ export default function ClientsPage() {
                   <button
                     type="button"
                     className="text-muted-foreground hover:text-foreground"
+                    aria-expanded={expanded.has(c.id)}
+                    aria-label={expanded.has(c.id) ? t("ui-collapse") : t("ui-expand")}
                     onClick={() => toggleExpand(c.id)}
                   >
                     {expanded.has(c.id) ? (
@@ -478,7 +530,7 @@ export default function ClientsPage() {
                     {c.flow.flowLimit === 0
                       ? "∞"
                       : clearable(
-                          formatBytes(c.flow.flowLimit * 1024 * 1024 - totalFlow),
+                          formatFlowRemain(c.flow.flowLimit, totalFlow),
                           "flow_limit",
                         )}
                   </TableCell>
@@ -574,7 +626,7 @@ export default function ClientsPage() {
                         variant="ghost"
                         size="icon-xs"
                         title={t("word-ping")}
-                        onClick={() => act.mutate(() => pingOne(c))}
+                        onClick={() => void pingOne(c)}
                       >
                         <Radio className="size-3.5" />
                       </Button>
@@ -589,7 +641,7 @@ export default function ClientsPage() {
                             variant="ghost"
                             size="icon-xs"
                             title={t("word-clearflow")}
-                            onClick={() => void clearCell(c.id, "flow")}
+                            onClick={() => void clearCell(c, "flow")}
                           >
                             <Eraser className="size-3.5" />
                           </Button>
@@ -599,7 +651,7 @@ export default function ClientsPage() {
                               size="icon-xs"
                               title={t("word-delete")}
                               onClick={async () => {
-                                if (await confirm(t("delete"))) {
+                                if (await confirm(t("delete"), clientSubject(c))) {
                                   act.mutate(() => api.clients.remove(c.id))
                                 }
                               }}
@@ -635,7 +687,7 @@ export default function ClientsPage() {
                     <ClientDetail
                       c={c}
                       isAdmin={isAdmin}
-                      onClearLimit={(mode) => void clearCell(c.id, mode)}
+                      onClearLimit={(mode) => void clearCell(c, mode)}
                       onShowQr={() => setQrFor(c)}
                     />
                   </TableCell>

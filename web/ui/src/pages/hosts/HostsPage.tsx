@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   ChevronDown,
@@ -32,7 +32,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
-import { copyText, formatBytes } from "@/lib/format"
+import { copyText, formatBytes, formatFlowRemain } from "@/lib/format"
+import { useReturnState } from "@/lib/nav"
 
 // The old index/hlist.html column matrix, defaults included. The boolean
 // feature columns are hidden by default and toggle on click like the old
@@ -329,6 +330,12 @@ function HostDetail({
   )
 }
 
+// hostSubject names a host in confirm dialogs.
+function hostSubject(h: HostView): string {
+  const name = h.host + (h.location && h.location !== "/" ? h.location : "")
+  return h.remark ? `#${h.id} ${name} (${h.remark})` : `#${h.id} ${name}`
+}
+
 export default function HostsPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
@@ -349,6 +356,7 @@ export default function HostsPage() {
     queryKey: ["hosts", query],
     queryFn: () => api.hosts.list(query),
     refetchInterval: 10_000,
+    placeholderData: keepPreviousData,
   })
 
   const { data: bootstrap } = useQuery({ queryKey: ["bootstrap"], queryFn: api.meta.bootstrap })
@@ -364,6 +372,7 @@ export default function HostsPage() {
 
   const rows = data?.rows ?? []
   const isAdmin = !!user?.isAdmin
+  const returnState = useReturnState()
 
   const toggleExpand = (id: number) => {
     setExpanded((prev) => {
@@ -394,8 +403,10 @@ export default function HostsPage() {
   ]
   const columnCount = headers.length
 
-  const clearCell = async (id: number, mode: string) => {
-    if (await confirm(t("clear"))) act.mutate(() => api.hosts.clear(id, mode))
+  const clearCell = async (h: HostView, mode: string) => {
+    if (await confirm(t("clear"), hostSubject(h))) {
+      act.mutate(() => api.hosts.clear(h.id, mode))
+    }
   }
   const toggleFeature = (id: number, name: string) =>
     act.mutate(() => api.hosts.toggle(id, name, "toggle"))
@@ -404,7 +415,7 @@ export default function HostsPage() {
     <div className="flex flex-col gap-4">
       {dialog}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">
           {t("page-hostlist")}
           {clientId && (
@@ -414,11 +425,11 @@ export default function HostsPage() {
             </span>
           )}
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={state.search} onChange={setSearch} />
           <ColumnPicker defs={HOST_COLUMNS} visible={visible} onToggle={toggle} />
           <Button asChild>
-            <Link to={`/hosts/new${clientId ? `?clientId=${clientId}` : ""}`}>
+            <Link to={`/hosts/new${clientId ? `?clientId=${clientId}` : ""}`} state={returnState}>
               <Plus className="size-4" />
               {t("word-add")}
             </Link>
@@ -438,7 +449,7 @@ export default function HostsPage() {
               <Tip content={t("word-clear")}>
                 <span
                   className="cursor-pointer hover:underline"
-                  onClick={() => void clearCell(row.id, mode)}
+                  onClick={() => void clearCell(row, mode)}
                 >
                   {text}
                 </span>
@@ -462,6 +473,8 @@ export default function HostsPage() {
                   <button
                     type="button"
                     className="text-muted-foreground hover:text-foreground"
+                    aria-expanded={expanded.has(row.id)}
+                    aria-label={expanded.has(row.id) ? t("ui-collapse") : t("ui-expand")}
                     onClick={() => toggleExpand(row.id)}
                   >
                     {expanded.has(row.id) ? (
@@ -597,7 +610,7 @@ export default function HostsPage() {
                     {row.flow.flowLimit === 0
                       ? "∞"
                       : clearable(
-                          formatBytes(row.flow.flowLimit * 1024 * 1024 - totalFlow),
+                          formatFlowRemain(row.flow.flowLimit, totalFlow),
                           "flow_limit",
                         )}
                   </TableCell>
@@ -657,7 +670,7 @@ export default function HostsPage() {
                           size="icon-xs"
                           title={t("word-start")}
                           onClick={async () => {
-                            if (await confirm(t("start"))) {
+                            if (await confirm(t("start"), hostSubject(row))) {
                               act.mutate(() => api.hosts.start(row.id))
                             }
                           }}
@@ -670,7 +683,7 @@ export default function HostsPage() {
                           size="icon-xs"
                           title={t("word-stop")}
                           onClick={async () => {
-                            if (await confirm(t("stop"))) {
+                            if (await confirm(t("stop"), hostSubject(row))) {
                               act.mutate(() => api.hosts.stop(row.id))
                             }
                           }}
@@ -679,7 +692,7 @@ export default function HostsPage() {
                         </Button>
                       )}
                       <Button variant="ghost" size="icon-xs" title={t("word-edit")} asChild>
-                        <Link to={`/hosts/${row.id}/edit`}>
+                        <Link to={`/hosts/${row.id}/edit`} state={returnState}>
                           <Pencil className="size-3.5" />
                         </Link>
                       </Button>
@@ -688,7 +701,7 @@ export default function HostsPage() {
                           variant="ghost"
                           size="icon-xs"
                           title={t("word-clearflow")}
-                          onClick={() => void clearCell(row.id, "flow")}
+                          onClick={() => void clearCell(row, "flow")}
                         >
                           <Eraser className="size-3.5" />
                         </Button>
@@ -698,7 +711,7 @@ export default function HostsPage() {
                         size="icon-xs"
                         title={t("word-delete")}
                         onClick={async () => {
-                          if (await confirm(t("delete"))) {
+                          if (await confirm(t("delete"), hostSubject(row))) {
                             act.mutate(() => api.hosts.remove(row.id))
                           }
                         }}
@@ -715,7 +728,7 @@ export default function HostsPage() {
                     <HostDetail
                       h={row}
                       isAdmin={isAdmin}
-                      onClear={(mode) => void clearCell(row.id, mode)}
+                      onClear={(mode) => void clearCell(row, mode)}
                       onToggle={(name) => toggleFeature(row.id, name)}
                     />
                   </TableCell>

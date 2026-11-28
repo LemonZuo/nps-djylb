@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   ChevronDown,
@@ -47,7 +47,8 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { TableCell, TableRow } from "@/components/ui/table"
 import { Tip } from "@/components/ui/tooltip"
-import { copyText, formatBytes } from "@/lib/format"
+import { copyText, formatBytes, formatFlowRemain } from "@/lib/format"
+import { useReturnState } from "@/lib/nav"
 
 export const TUNNEL_MODES = [
   "tcp",
@@ -173,6 +174,14 @@ function tunnelColumns(mode: string): ColumnDef[] {
     { key: "option", labelKey: "word-option", defaultVisible: true },
   )
   return cols
+}
+
+// tunnelSubject names a tunnel in confirm dialogs: remark when set, else its
+// mode and port.
+function tunnelSubject(row: TunnelView, t: (k: string) => string): string {
+  if (row.remark) return `#${row.id} ${row.remark}`
+  const mode = t(`scheme-${row.mode.toLowerCase()}`)
+  return row.port ? `#${row.id} ${mode} :${row.port}` : `#${row.id} ${mode}`
 }
 
 interface AccessItem {
@@ -462,6 +471,7 @@ export default function TunnelsPage() {
     queryKey: ["tunnels", query],
     queryFn: () => api.tunnels.list(query),
     refetchInterval: 10_000,
+    placeholderData: keepPreviousData,
   })
 
   const { data: bootstrap } = useQuery({ queryKey: ["bootstrap"], queryFn: api.meta.bootstrap })
@@ -479,6 +489,7 @@ export default function TunnelsPage() {
   const host = window.location.hostname
   const isAdmin = !!user?.isAdmin
   const secretLink = !!user?.permissions.secretLink
+  const returnState = useReturnState()
 
   const toggleExpand = (id: number) => {
     setExpanded((prev) => {
@@ -512,8 +523,10 @@ export default function TunnelsPage() {
   ]
   const columnCount = headers.length
 
-  const clearCell = async (id: number, m: string) => {
-    if (await confirm(t("clear"))) act.mutate(() => api.tunnels.clear(id, m))
+  const clearCell = async (row: TunnelView, m: string) => {
+    if (await confirm(t("clear"), tunnelSubject(row, t))) {
+      act.mutate(() => api.tunnels.clear(row.id, m))
+    }
   }
 
   return (
@@ -531,12 +544,14 @@ export default function TunnelsPage() {
             </span>
           )}
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* The sidebar menu already scopes the list by ?type=, so the type
-              filter only shows on the untyped "all tunnels" view. */}
-          {!mode && (
+              filter is hidden there. A client's tunnel view (?clientId=) has
+              no sidebar entry per type, so it keeps the filter — otherwise
+              picking a type would strand the user without a way back. */}
+          {(!mode || clientId) && (
             <Select
-              value="all"
+              value={mode || "all"}
               onValueChange={(v) => {
                 const next = new URLSearchParams(searchParams)
                 if (v === "all") next.delete("type")
@@ -561,6 +576,7 @@ export default function TunnelsPage() {
           <ColumnPicker defs={defs} visible={visible} onToggle={toggle} />
           <Button asChild>
             <Link
+              state={returnState}
               to={`/tunnels/new?${new URLSearchParams({
                 ...(mode ? { type: mode } : {}),
                 ...(clientId ? { clientId } : {}),
@@ -586,7 +602,7 @@ export default function TunnelsPage() {
               <Tip content={t("word-clear")}>
                 <span
                   className="cursor-pointer hover:underline"
-                  onClick={() => void clearCell(row.id, m)}
+                  onClick={() => void clearCell(row, m)}
                 >
                   {text}
                 </span>
@@ -601,6 +617,8 @@ export default function TunnelsPage() {
                   <button
                     type="button"
                     className="text-muted-foreground hover:text-foreground"
+                    aria-expanded={expanded.has(row.id)}
+                    aria-label={expanded.has(row.id) ? t("ui-collapse") : t("ui-expand")}
                     onClick={() => toggleExpand(row.id)}
                   >
                     {expanded.has(row.id) ? (
@@ -750,7 +768,7 @@ export default function TunnelsPage() {
                     {row.flow.flowLimit === 0
                       ? "∞"
                       : clearable(
-                          formatBytes(row.flow.flowLimit * 1024 * 1024 - totalFlow),
+                          formatFlowRemain(row.flow.flowLimit, totalFlow),
                           "flow_limit",
                         )}
                   </TableCell>
@@ -817,7 +835,7 @@ export default function TunnelsPage() {
                           size="icon-xs"
                           title={t("word-stop")}
                           onClick={async () => {
-                            if (await confirm(t("stop"))) {
+                            if (await confirm(t("stop"), tunnelSubject(row, t))) {
                               act.mutate(() => api.tunnels.stop(row.id))
                             }
                           }}
@@ -830,7 +848,7 @@ export default function TunnelsPage() {
                           size="icon-xs"
                           title={t("word-start")}
                           onClick={async () => {
-                            if (await confirm(t("start"))) {
+                            if (await confirm(t("start"), tunnelSubject(row, t))) {
                               act.mutate(() => api.tunnels.start(row.id))
                             }
                           }}
@@ -839,7 +857,7 @@ export default function TunnelsPage() {
                         </Button>
                       )}
                       <Button variant="ghost" size="icon-xs" title={t("word-edit")} asChild>
-                        <Link to={`/tunnels/${row.id}/edit`}>
+                        <Link to={`/tunnels/${row.id}/edit`} state={returnState}>
                           <Pencil className="size-3.5" />
                         </Link>
                       </Button>
@@ -848,7 +866,7 @@ export default function TunnelsPage() {
                           variant="ghost"
                           size="icon-xs"
                           title={t("word-clearflow")}
-                          onClick={() => void clearCell(row.id, "flow")}
+                          onClick={() => void clearCell(row, "flow")}
                         >
                           <Eraser className="size-3.5" />
                         </Button>
@@ -858,7 +876,7 @@ export default function TunnelsPage() {
                         size="icon-xs"
                         title={t("word-delete")}
                         onClick={async () => {
-                          if (await confirm(t("delete"))) {
+                          if (await confirm(t("delete"), tunnelSubject(row, t))) {
                             act.mutate(() => api.tunnels.remove(row.id))
                           }
                         }}
@@ -877,7 +895,7 @@ export default function TunnelsPage() {
                       isAdmin={isAdmin}
                       bootstrap={bootstrap}
                       secretLink={secretLink}
-                      onClear={(m) => void clearCell(row.id, m)}
+                      onClear={(m) => void clearCell(row, m)}
                     />
                   </TableCell>
                 </TableRow>

@@ -2,10 +2,11 @@ import { toast } from "sonner"
 import i18n from "@/i18n"
 
 // formatBytes renders a byte count the way the old UI did: binary units, one
-// decimal, starting at B.
+// decimal, starting at B. Rates arrive as fractional byte counts, so the B
+// tier is rounded too; negatives (e.g. an overrun flow limit) clamp to 0.
 export function formatBytes(n: number | undefined | null): string {
-  const v = typeof n === "number" && Number.isFinite(n) ? n : 0
-  if (v < 1024) return `${v} B`
+  const v = typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0
+  if (v < 1024) return `${Math.round(v)} B`
   const units = ["KB", "MB", "GB", "TB", "PB"]
   let value = v
   let i = -1
@@ -14,6 +15,13 @@ export function formatBytes(n: number | undefined | null): string {
     i++
   }
   return `${value.toFixed(1)} ${units[i]}`
+}
+
+// formatFlowRemain is what is left of a flow limit given in MB; 0 means no
+// limit. An exceeded limit shows 0 B rather than a negative count.
+export function formatFlowRemain(flowLimitMB: number, used: number): string {
+  if (!flowLimitMB) return "∞"
+  return formatBytes(flowLimitMB * 1024 * 1024 - used)
 }
 
 // formatRate is formatBytes per second, for bandwidth figures.
@@ -29,7 +37,7 @@ export async function copyText(text: string): Promise<void> {
   if (ok) {
     toast.success(i18n.t("copied"))
   } else {
-    toast.error(i18n.t("copied"))
+    toast.error(i18n.t("ui-copy-failed"))
   }
 }
 

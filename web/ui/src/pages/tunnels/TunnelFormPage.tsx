@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react"
-import { useNavigate, useParams, useSearchParams } from "react-router-dom"
+import { useParams, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api } from "@/api/endpoints"
 import type { TunnelRequest } from "@/api/types"
 import { useAuth } from "@/auth/AuthContext"
+import { FormLoading } from "@/components/form-loading"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -19,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { useReturnTo } from "@/lib/nav"
 import { ClientPicker } from "./ClientPicker"
 import { TUNNEL_MODES } from "./TunnelsPage"
 
@@ -98,7 +100,6 @@ const EMPTY: FormState = {
 export default function TunnelFormPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
-  const navigate = useNavigate()
   const params = useParams()
   const [searchParams] = useSearchParams()
   const id = params.id ? Number(params.id) : null
@@ -120,15 +121,29 @@ export default function TunnelFormPage() {
     clientId: searchParams.get("clientId") ? Number(searchParams.get("clientId")) : null,
   }))
   const [busy, setBusy] = useState(false)
+  // Without router state (form opened directly), go back to this tunnel's
+  // mode list, keeping a client filter if the URL carried one.
+  const presetClientId = searchParams.get("clientId")
+  const back = useReturnTo(
+    `/tunnels?${new URLSearchParams({
+      type: form.mode,
+      ...(presetClientId ? { clientId: presetClientId } : {}),
+    }).toString()}`,
+  )
 
-  const { data: existing } = useQuery({
+  // gcTime 0: every visit loads the record fresh, so the one-shot fill below
+  // never starts from a stale cached copy (e.g. right after a save).
+  const [loaded, setLoaded] = useState(id === null)
+  const { data: existing, error } = useQuery({
     queryKey: ["tunnel", id],
     enabled: id !== null,
+    gcTime: 0,
     queryFn: () => api.tunnels.getOne(id!),
   })
 
   useEffect(() => {
-    if (!existing) return
+    if (!existing || loaded) return
+    setLoaded(true)
     setForm({
       mode: existing.mode,
       clientId: existing.client.id,
@@ -151,7 +166,7 @@ export default function TunnelFormPage() {
       timeLimit: unixToLocal(existing.flow.timeLimit),
       flowReset: false,
     })
-  }, [existing])
+  }, [existing, loaded])
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -198,13 +213,15 @@ export default function TunnelFormPage() {
         await api.tunnels.update(id, req)
         toast.success(t("modifiedsuccess"))
       }
-      navigate("/tunnels")
+      back()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy(false)
     }
   }
+
+  if (!loaded) return <FormLoading error={error} onBack={back} />
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4">
@@ -485,7 +502,7 @@ export default function TunnelFormPage() {
             {t("word-add")}
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={() => navigate("/tunnels")}>
+        <Button type="button" variant="outline" onClick={back}>
           {t("word-cancel")}
         </Button>
       </div>
